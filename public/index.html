@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Тема 46 — Проверка файловых операций</title>
+  <style>
+    body { font-family: sans-serif; margin: 20px; background: #2b5797; color: #111; }
+    .card { background: #fff; padding: 20px; border-radius: 8px; max-width: 760px; margin: 0 auto; }
+    .error { color: #b00020; font-weight: bold; margin-top: 10px; }
+    ul { list-style: none; padding: 0; }
+    li { background: #f3f5f8; margin: 8px 0; padding: 10px; border-radius: 4px; border-left: 4px solid #2b5797; }
+    a, button.link-btn { color: #0056b3; text-decoration: underline; margin-left: 10px; font-weight: bold; background: none; border: none; cursor: pointer; font-size: 14px; padding: 0; }
+    .trace-box { margin-top: 16px; padding: 12px; background: #eef2f7; border-radius: 6px; display: none; }
+    .trace-steps { margin-top: 8px; font-family: monospace; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Загрузка файла (Тема 46)</h1>
+    <input type="file" id="fileInput" accept=".jsonl,.txt,.json">
+    <button onclick="upload()">Отправить</button>
+    <p id="error" class="error"></p>
+
+    <h2>История заданий</h2>
+    <button onclick="loadJobs()">Обновить список</button>
+    <ul id="list"></ul>
+
+    <div id="traceBox" class="trace-box">
+      <strong>Переходы состояний по файлу:</strong>
+      <select id="fileSelect" onchange="renderTrace()"></select>
+      <div id="traceSteps" class="trace-steps"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentHistory = {};
+
+    window.onload = loadJobs;
+
+    async function loadJobs() {
+      try {
+        const res = await fetch('/api/jobs');
+        const data = await res.json();
+        const list = document.getElementById('list');
+        list.innerHTML = '';
+
+        if (data.jobs && data.jobs.length > 0) {
+          for (const job of data.jobs) {
+            const li = document.createElement('li');
+            const shortId = job.id.slice(0, 8);
+            let text = `Задание ${shortId} | Статус: ${job.state}`;
+
+            if (job.state === 'succeeded' && job.results && job.results.length > 0) {
+              const item = job.results[0];
+              if (item.summary) {
+                text += ` | Ok: ${item.summary.accepted}, fails: ${item.summary.violations}`;
+              }
+              li.textContent = text;
+
+              const dl = document.createElement('a');
+              dl.href = item.url;
+              dl.textContent = '[Скачать protocol-report.json]';
+              li.appendChild(dl);
+
+              const viewBtn = document.createElement('button');
+              viewBtn.type = 'button';
+              viewBtn.className = 'link-btn';
+              viewBtn.textContent = '[Переходы по файлу]';
+              viewBtn.onclick = () => openTrace(item.url);
+              li.appendChild(viewBtn);
+            } else if (job.state === 'failed' && job.error) {
+              li.textContent = `${text} | ОШИБКА: ${job.error.message || job.error}`;
+            } else {
+              li.textContent = text;
+            }
+
+            list.appendChild(li);
+          }
+        } else {
+          list.innerHTML = '<li>Заданий пока нет</li>';
+        }
+      } catch (e) {
+        console.error('Ошибка загрузки списка', e);
+      }
+    }
+
+    async function openTrace(reportUrl) {
+      const traceBox = document.getElementById('traceBox');
+      const select = document.getElementById('fileSelect');
+      const stepsDiv = document.getElementById('traceSteps');
+
+      try {
+        const res = await fetch(reportUrl);
+        if (!res.ok) throw new Error('Не удалось загрузить отчёт');
+        const report = await res.json();
+        currentHistory = report.history || {};
+
+        const files = Object.keys(currentHistory);
+        select.innerHTML = '';
+        stepsDiv.textContent = '';
+
+        if (files.length === 0) {
+          traceBox.style.display = 'block';
+          stepsDiv.textContent = 'Нет записей истории по файлам.';
+          return;
+        }
+
+        for (const f of files) {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = f;
+          select.appendChild(opt);
+        }
+
+        traceBox.style.display = 'block';
+        renderTrace();
+      } catch (e) {
+        document.getElementById('error').textContent = e.message;
+      }
+    }
+
+    function renderTrace() {
+      const file = document.getElementById('fileSelect').value;
+      const stepsDiv = document.getElementById('traceSteps');
+      const steps = currentHistory[file] || [];
+
+      stepsDiv.innerHTML = '';
+      for (const s of steps) {
+        const div = document.createElement('div');
+        div.textContent = `строка ${s.line}: действие=${s.action} -> состояние=${s.state}`;
+        stepsDiv.appendChild(div);
+      }
+    }
+
+    async function upload() {
+      const fileInput = document.getElementById('fileInput');
+      const errorP = document.getElementById('error');
+      errorP.textContent = '';
+
+      if (!fileInput.files.length) return;
+
+      const formData = new FormData();
+      formData.append('files', fileInput.files[0]);
+      formData.append('params', '{}');
+
+      try {
+        const res = await fetch('/api/jobs', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error && data.error.message ? data.error.message : 'Ошибка загрузки');
+        }
+
+        fileInput.value = '';
+        loadJobs();
+      } catch (err) {
+        errorP.textContent = err.message;
+      }
+    }
+  </script>
+</body>
+</html>
