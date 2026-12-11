@@ -1,0 +1,13 @@
+[Unit]
+Description=Filelab Worker
+After=network.target
+
+[Service]
+Type=simple
+User=dmitriy
+WorkingDirectory=/home/dmitriy/filelab
+ExecStart=/usr/bin/node worker.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
